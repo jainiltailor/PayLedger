@@ -19,6 +19,12 @@ public static class MovementEndpoints
                     movements.DepositAsync(connection, transaction, AccountRules.NormaliseCode(code), amount, description))))
         .WithSummary("Pays money into a customer account from the bank clearing account.");
 
+        accounts.MapPost("/{code}/withdrawals", (string code, MoneyMovementRequest request, SqlConnectionFactory database, MoneyMovements movements, TransactionReader reader) =>
+            MoveAsync(request, reader, (amount, description) =>
+                database.InTransactionAsync((connection, transaction) =>
+                    movements.WithdrawAsync(connection, transaction, AccountRules.NormaliseCode(code), amount, description))))
+        .WithSummary("Pays money out of a customer account to the bank clearing account. Refused if the balance is too low.");
+
         accounts.MapGet("/{code}/balance", async (string code, AccountStore store, SqlConnectionFactory database) =>
         {
             var account = await store.FindAsync(AccountRules.NormaliseCode(code));

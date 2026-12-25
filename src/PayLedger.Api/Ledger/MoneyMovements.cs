@@ -16,6 +16,21 @@ public sealed class MoneyMovements(LedgerWriter writer)
             TransactionKind.Deposit, description, [new(account.Id, amount), new(clearing.Id, -amount)]));
     }
 
+    public async Task<long> WithdrawAsync(SqlConnection connection, SqlTransaction transaction, string code, Money amount, string description)
+    {
+        var account = await CustomerAccountAsync(connection, transaction, code);
+        var clearing = await ClearingAccountAsync(connection, transaction);
+
+        var balance = await AccountStore.BalanceAsync(connection, transaction, account.Id);
+        if (BalanceRules.CheckWithdrawal(balance, amount) is { } problem)
+        {
+            throw new InsufficientFundsException(problem);
+        }
+
+        return await writer.WriteAsync(connection, transaction, new NewTransaction(
+            TransactionKind.Withdrawal, description, [new(account.Id, -amount), new(clearing.Id, amount)]));
+    }
+
     private static async Task<Account> CustomerAccountAsync(SqlConnection connection, SqlTransaction transaction, string code)
     {
         var account = await AccountStore.FindAsync(connection, transaction, code) ?? throw new AccountNotFoundException(code);

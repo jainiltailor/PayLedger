@@ -30,6 +30,9 @@ public abstract class ApiTestBase(SqlServerFixture database)
     protected virtual Task<HttpResponseMessage> DepositAsync(string code, string amount, string description = "Test deposit") =>
         Client.PostAsJsonAsync($"/accounts/{code}/deposits", new { amount, description });
 
+    protected virtual Task<HttpResponseMessage> WithdrawAsync(string code, string amount, string description = "Test withdrawal") =>
+        Client.PostAsJsonAsync($"/accounts/{code}/withdrawals", new { amount, description });
+
     protected async Task<Money> BalanceAsync(string code) =>
         new((await Client.GetFromJsonAsync<BalanceResponse>($"/accounts/{code}/balance"))!.BalancePence);
 
