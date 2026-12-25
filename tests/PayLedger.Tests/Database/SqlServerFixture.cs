@@ -34,10 +34,22 @@ public sealed class SqlServerFixture : IAsyncLifetime
         Api.CreateClient().Dispose();
     }
 
+    // Every test client goes through here, so a header every request needs can be added in one place.
+    public HttpClient CreateClient() => Api.CreateClient();
+
     public async Task DisposeAsync()
     {
         await Api.DisposeAsync();
         await container.DisposeAsync();
+    }
+
+    // Runs SQL straight against the database, as an administrator, bypassing the API.
+    public async Task ExecuteAsync(string sql)
+    {
+        await using var connection = new SqlConnection(ConnectionString);
+        await connection.OpenAsync();
+        await using var command = new SqlCommand(sql, connection);
+        await command.ExecuteNonQueryAsync();
     }
 
     public async Task<T> ScalarAsync<T>(string sql)
