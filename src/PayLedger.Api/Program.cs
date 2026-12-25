@@ -10,6 +10,8 @@ builder.Services.AddOpenApi();
 builder.Services.AddSingleton(_ => new SqlConnectionFactory(builder.Configuration.GetConnectionString("Database")));
 builder.Services.AddSingleton<AccountStore>();
 builder.Services.AddSingleton<LedgerWriter>();
+builder.Services.AddSingleton<MoneyMovements>();
+builder.Services.AddSingleton<TransactionReader>();
 
 var app = builder.Build();
 
@@ -26,6 +28,7 @@ app.MapScalarApiReference();
 
 app.MapHealthEndpoint();
 app.MapAccountEndpoints();
+app.MapMovementEndpoints();
 
 app.Run();
 

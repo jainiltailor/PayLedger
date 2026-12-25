@@ -9,12 +9,13 @@ public class LedgerWriterTests(SqlServerFixture database) : ApiTestBase(database
 {
     private readonly LedgerWriter writer = new();
 
-    private async Task<(int A, int B)> TwoAccountsAsync()
+    // Bank clearing may go below zero, so it can pay a new customer account that starts at 0.00.
+    private async Task<(int Clearing, int Customer)> TwoAccountsAsync()
     {
         var store = new AccountStore(new(Database.ConnectionString));
-        var a = await store.OpenAsync(UniqueCode(), "A");
-        var b = await store.OpenAsync(UniqueCode(), "B");
-        return (a.Id, b.Id);
+        var clearing = await store.FindAsync(SystemAccounts.BankClearing.Code);
+        var customer = await store.OpenAsync(UniqueCode(), "Customer");
+        return (clearing!.Id, customer.Id);
     }
 
     // Writes inside one SqlTransaction and commits only if every write worked.
@@ -60,6 +61,20 @@ public class LedgerWriterTests(SqlServerFixture database) : ApiTestBase(database
 
     // The transaction row is written first. When an entry then fails (here, an account that doesn't exist),
     // the SqlTransaction is never committed, so the transaction row disappears with it.
+    // The database's no-overdraft CHECK constraint is the last line of defence: here nothing in C#
+    // stops a customer account starting at 0.00 from paying out 5.00, and the database refuses it.
+    [Fact]
+    public async Task The_database_refuses_a_write_that_would_overdraw_a_customer_and_nothing_is_saved()
+    {
+        var (clearing, customer) = await TwoAccountsAsync();
+        var description = Guid.NewGuid().ToString();
+
+        await Assert.ThrowsAsync<InsufficientFundsException>(() =>
+            WriteAsync(new(TransactionKind.Withdrawal, description, [new(customer, new Money(-500)), new(clearing, new Money(500))])));
+
+        Assert.Equal(0, await CountAsync("Transactions", description));
+    }
+
     [Fact]
     public async Task When_an_entry_fails_the_transaction_row_is_not_saved_either()
     {

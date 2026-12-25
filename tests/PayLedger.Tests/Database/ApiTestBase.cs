@@ -1,3 +1,6 @@
+using System.Net.Http.Json;
+using PayLedger.Api.Ledger;
+
 namespace PayLedger.Tests.Database;
 
 // Base for tests that go through the API to the shared SQL Server. Nothing is deleted between
@@ -11,4 +14,31 @@ public abstract class ApiTestBase(SqlServerFixture database)
 
     protected static string UniqueCode(string prefix = "ACC") =>
         $"{prefix}-{Guid.NewGuid().ToString("N")[..10].ToUpperInvariant()}";
+
+    protected async Task<string> OpenAccountAsync(string? deposit = null)
+    {
+        var code = UniqueCode();
+        (await Client.PostAsJsonAsync("/accounts", new { code, name = "Test account" })).EnsureSuccessStatusCode();
+        if (deposit is not null)
+        {
+            (await DepositAsync(code, deposit)).EnsureSuccessStatusCode();
+        }
+
+        return code;
+    }
+
+    protected virtual Task<HttpResponseMessage> DepositAsync(string code, string amount, string description = "Test deposit") =>
+        Client.PostAsJsonAsync($"/accounts/{code}/deposits", new { amount, description });
+
+    protected async Task<Money> BalanceAsync(string code) =>
+        new((await Client.GetFromJsonAsync<BalanceResponse>($"/accounts/{code}/balance"))!.BalancePence);
+
+    // The balance worked out from the entries, the ledger's truth, straight from SQL.
+    protected async Task<Money> BalanceFromEntriesAsync(string code) =>
+        new(await Database.ScalarAsync<long>(
+            $"SELECT COALESCE(SUM(e.AmountPence), 0) FROM ledger.Entries e JOIN ledger.Accounts a ON a.Id = e.AccountId WHERE a.Code = '{code}'"));
+
+    // Every entry ever written, added up. Double-entry bookkeeping keeps this at exactly 0.00.
+    protected async Task<Money> LedgerTotalAsync() =>
+        new(await Database.ScalarAsync<long>("SELECT COALESCE(SUM(AmountPence), 0) FROM ledger.Entries"));
 }

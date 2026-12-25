@@ -24,7 +24,42 @@ public sealed class LedgerWriter
             transaction);
 
         await InsertEntriesAsync(connection, transaction, transactionId, newTransaction.Entries);
+        await UpdateBalancesAsync(connection, transaction, newTransaction.Entries);
         return transactionId;
+    }
+
+    // Moves each stored balance by the account's net change, lowest account id first.
+    // The CHECK constraint on ledger.AccountBalances refuses a customer balance below zero.
+    private static async Task UpdateBalancesAsync(SqlConnection connection, SqlTransaction transaction, IReadOnlyList<EntryLine> entries)
+    {
+        var changes = entries
+            .GroupBy(e => e.AccountId)
+            .Select(g => (AccountId: g.Key, Change: g.Aggregate(Money.Zero, (sum, e) => sum + e.Amount)))
+            .Where(c => c.Change != Money.Zero)
+            .OrderBy(c => c.AccountId);
+
+        foreach (var (accountId, change) in changes)
+        {
+            try
+            {
+                var updated = await connection.ExecuteAsync(
+                    """
+                    UPDATE ledger.AccountBalances
+                    SET BalancePence = BalancePence + @change, UpdatedAt = SYSDATETIMEOFFSET()
+                    WHERE AccountId = @accountId;
+                    """,
+                    new { accountId, change = change.Pence },
+                    transaction);
+                if (updated != 1)
+                {
+                    throw new InvalidOperationException($"Account {accountId} has no balance row.");
+                }
+            }
+            catch (SqlException e) when (e.Number == 547 && e.Message.Contains("CK_AccountBalances_NoOverdraft"))
+            {
+                throw new InsufficientFundsException("The account doesn't have enough money for this.");
+            }
+        }
     }
 
     // All entries in one INSERT, so the balancing trigger sees the whole transaction at once.

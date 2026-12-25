@@ -19,6 +19,16 @@ public sealed class SqlConnectionFactory
 
     public string ConnectionString { get; }
 
+    // Runs work inside one SqlTransaction: committed if it finishes, rolled back if it throws.
+    public async Task<T> InTransactionAsync<T>(Func<SqlConnection, SqlTransaction, Task<T>> work)
+    {
+        await using var connection = await OpenAsync();
+        await using var transaction = connection.BeginTransaction();
+        var result = await work(connection, transaction);
+        await transaction.CommitAsync();
+        return result;
+    }
+
     public async Task<SqlConnection> OpenAsync(CancellationToken cancellationToken = default)
     {
         var connection = new SqlConnection(ConnectionString);

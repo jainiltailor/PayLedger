@@ -11,11 +11,19 @@ public class DatabaseBalanceRuleTests(SqlServerFixture database) : ApiTestBase(d
     {
         var a = UniqueCode();
         var b = UniqueCode();
-        await Database.ExecuteAsync($"INSERT INTO ledger.Accounts (Code, Name, Kind) VALUES ('{a}', 'A', 'Customer'), ('{b}', 'B', 'Customer')");
+        // These two may go below zero (AllowNegative = 1): the tests are about balancing, not overdrafts.
+        await Database.ExecuteAsync(
+            $"""
+            INSERT INTO ledger.Accounts (Code, Name, Kind) VALUES ('{a}', 'A', 'Customer'), ('{b}', 'B', 'Customer');
+            INSERT INTO ledger.AccountBalances (AccountId, AllowNegative)
+            SELECT Id, 1 FROM ledger.Accounts WHERE Code IN ('{a}', '{b}');
+            """);
         return (await Database.ScalarAsync<int>($"SELECT Id FROM ledger.Accounts WHERE Code = '{a}'"),
                 await Database.ScalarAsync<int>($"SELECT Id FROM ledger.Accounts WHERE Code = '{b}'"));
     }
 
+    // A by-hand write that also moves the stored balances, as a careful person would, so the books
+    // still reconcile when it is accepted.
     private static string Insert(string description, int a, int b, long amountA, long amountB, bool oneStatement = true) =>
         $"""
         BEGIN TRANSACTION;
@@ -24,6 +32,8 @@ public class DatabaseBalanceRuleTests(SqlServerFixture database) : ApiTestBase(d
         {(oneStatement
             ? $"INSERT INTO ledger.Entries (TransactionId, AccountId, AmountPence) VALUES (@id, {a}, {amountA}), (@id, {b}, {amountB});"
             : $"INSERT INTO ledger.Entries (TransactionId, AccountId, AmountPence) VALUES (@id, {a}, {amountA}); INSERT INTO ledger.Entries (TransactionId, AccountId, AmountPence) VALUES (@id, {b}, {amountB});")}
+        UPDATE ledger.AccountBalances SET BalancePence = BalancePence + {amountA} WHERE AccountId = {a};
+        UPDATE ledger.AccountBalances SET BalancePence = BalancePence + {amountB} WHERE AccountId = {b};
         COMMIT;
         """;
 
