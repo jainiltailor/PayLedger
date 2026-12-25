@@ -1,0 +1,7 @@
+.git/
+.vs/
+.milestone/
+private/
+**/bin/
+**/obj/
+**/.env
