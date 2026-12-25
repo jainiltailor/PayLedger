@@ -1,6 +1,7 @@
 using PayLedger.Api.Accounts;
 using PayLedger.Api.Database;
 using PayLedger.Api.Health;
+using PayLedger.Api.Ledger;
 using Scalar.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -8,6 +9,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddOpenApi();
 builder.Services.AddSingleton(_ => new SqlConnectionFactory(builder.Configuration.GetConnectionString("Database")));
 builder.Services.AddSingleton<AccountStore>();
+builder.Services.AddSingleton<LedgerWriter>();
 
 var app = builder.Build();
 
