@@ -1,0 +1,3 @@
+# Store every text file with LF line endings and check it out the same way on every machine,
+# so patches and diffs behave the same on Windows, in Docker and in CI.
+* text=auto eol=lf

@@ -424,3 +424,8 @@ FodyWeavers.xsd
 
 # Official VS Code C# Dev Kit Extension exclusion
 #*.lscache
+
+# PayLedger: never commit local secrets, private notes or Claude's instructions
+.env
+private/
+CLAUDE.md
