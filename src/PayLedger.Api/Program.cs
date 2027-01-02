@@ -29,6 +29,7 @@ app.MapScalarApiReference();
 app.MapHealthEndpoint();
 app.MapAccountEndpoints();
 app.MapMovementEndpoints();
+app.MapTransferEndpoints();
 
 app.Run();
 
