@@ -43,8 +43,14 @@ public sealed class AccountStore(SqlConnectionFactory database)
         return await FindAsync(connection, null, code);
     }
 
+    // Codes are varchar(20), so the code is sent as varchar too. SqlClient sends a .NET string as nvarchar
+    // by default, and SQL Server would then convert every row's code to compare them: a scan of the whole
+    // table instead of a seek on UQ_Accounts_Code, on every request.
     public static Task<Account?> FindAsync(SqlConnection connection, SqlTransaction? transaction, string code) =>
-        connection.QuerySingleOrDefaultAsync<Account>($"{SelectAccount} WHERE Code = @code", new { code }, transaction);
+        connection.QuerySingleOrDefaultAsync<Account>(
+            $"{SelectAccount} WHERE Code = @code",
+            new { code = new DbString { Value = code, IsAnsi = true, Length = 20 } },
+            transaction);
 
     public static async Task<Money> BalanceAsync(SqlConnection connection, SqlTransaction? transaction, int accountId) =>
         new(await connection.ExecuteScalarAsync<long>(

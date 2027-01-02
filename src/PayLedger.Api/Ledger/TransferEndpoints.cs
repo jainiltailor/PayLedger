@@ -1,5 +1,6 @@
 using PayLedger.Api.Accounts;
-using PayLedger.Api.Database;
+using Microsoft.AspNetCore.Mvc;
+using PayLedger.Api.Idempotency;
 
 namespace PayLedger.Api.Ledger;
 
@@ -9,7 +10,7 @@ public static class TransferEndpoints
 {
     public static IEndpointRouteBuilder MapTransferEndpoints(this IEndpointRouteBuilder app)
     {
-        app.MapPost("/transfers", (TransferRequest request, SqlConnectionFactory database, MoneyMovements movements, TransactionReader reader) =>
+        app.MapPost("/transfers", (TransferRequest request, [FromHeader(Name = IdempotentWriter.Header)] string? key, IdempotentWriter idempotent, MoneyMovements movements) =>
         {
             var from = AccountRules.NormaliseCode(request.From);
             var to = AccountRules.NormaliseCode(request.To);
@@ -33,9 +34,8 @@ public static class TransferEndpoints
                 return Task.FromResult(Results.ValidationProblem(errors));
             }
 
-            return MovementEndpoints.MoveAsync(new MoneyMovementRequest(request.Amount, request.Description), reader, (amount, description) =>
-                database.InTransactionAsync((connection, transaction) =>
-                    movements.TransferAsync(connection, transaction, from, to, amount, description)));
+            return MovementEndpoints.MoveAsync(key, new MoneyMovementRequest(request.Amount, request.Description), idempotent, $"transfer {from} {to}", (connection, transaction, amount, description) =>
+                movements.TransferAsync(connection, transaction, from, to, amount, description));
         })
         .WithTags("Money")
         .WithSummary("Moves money from one customer account to another, in one SQL transaction.");

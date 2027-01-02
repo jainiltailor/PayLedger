@@ -1,5 +1,6 @@
 using PayLedger.Api.Accounts;
-using PayLedger.Api.Database;
+using Microsoft.AspNetCore.Mvc;
+using PayLedger.Api.Idempotency;
 
 namespace PayLedger.Api.Ledger;
 
@@ -13,19 +14,17 @@ public static class MovementEndpoints
     {
         var accounts = app.MapGroup("/accounts").WithTags("Money");
 
-        accounts.MapPost("/{code}/deposits", (string code, MoneyMovementRequest request, SqlConnectionFactory database, MoneyMovements movements, TransactionReader reader) =>
-            MoveAsync(request, reader, (amount, description) =>
-                database.InTransactionAsync((connection, transaction) =>
-                    movements.DepositAsync(connection, transaction, AccountRules.NormaliseCode(code), amount, description))))
+        accounts.MapPost("/{code}/deposits", (string code, MoneyMovementRequest request, [FromHeader(Name = IdempotentWriter.Header)] string? key, IdempotentWriter idempotent, MoneyMovements movements) =>
+            MoveAsync(key, request, idempotent, $"deposit {AccountRules.NormaliseCode(code)}", (connection, transaction, amount, description) =>
+                movements.DepositAsync(connection, transaction, AccountRules.NormaliseCode(code), amount, description)))
         .WithSummary("Pays money into a customer account from the bank clearing account.");
 
-        accounts.MapPost("/{code}/withdrawals", (string code, MoneyMovementRequest request, SqlConnectionFactory database, MoneyMovements movements, TransactionReader reader) =>
-            MoveAsync(request, reader, (amount, description) =>
-                database.InTransactionAsync((connection, transaction) =>
-                    movements.WithdrawAsync(connection, transaction, AccountRules.NormaliseCode(code), amount, description))))
+        accounts.MapPost("/{code}/withdrawals", (string code, MoneyMovementRequest request, [FromHeader(Name = IdempotentWriter.Header)] string? key, IdempotentWriter idempotent, MoneyMovements movements) =>
+            MoveAsync(key, request, idempotent, $"withdrawal {AccountRules.NormaliseCode(code)}", (connection, transaction, amount, description) =>
+                movements.WithdrawAsync(connection, transaction, AccountRules.NormaliseCode(code), amount, description)))
         .WithSummary("Pays money out of a customer account to the bank clearing account. Refused if the balance is too low.");
 
-        accounts.MapGet("/{code}/balance", async (string code, AccountStore store, SqlConnectionFactory database) =>
+        accounts.MapGet("/{code}/balance", async (string code, AccountStore store, PayLedger.Api.Database.SqlConnectionFactory database) =>
         {
             var account = await store.FindAsync(AccountRules.NormaliseCode(code));
             if (account is null)
@@ -49,10 +48,21 @@ public static class MovementEndpoints
         return app;
     }
 
-    // Checks the request, runs the movement, and turns the outcome into a response.
-    public static async Task<IResult> MoveAsync(MoneyMovementRequest request, TransactionReader reader, Func<Money, string, Task<long>> move)
+    // Checks the request and its Idempotency-Key, then runs the movement at most once for that key.
+    // endpoint names what the request does (such as "deposit ACC-1"), so a key reused elsewhere is spotted.
+    public static async Task<IResult> MoveAsync(
+        string? key,
+        MoneyMovementRequest request,
+        IdempotentWriter idempotent,
+        string endpoint,
+        Func<Microsoft.Data.SqlClient.SqlConnection, Microsoft.Data.SqlClient.SqlTransaction, Money, string, Task<long>> move)
     {
         var errors = new Dictionary<string, string[]>();
+        if (IdempotentWriter.CheckKey(key) is { } keyError)
+        {
+            errors[IdempotentWriter.Header] = [keyError];
+        }
+
         if (!MoneyRules.TryParseAmount(request.Amount, out var amount, out var amountError))
         {
             errors["amount"] = [amountError];
@@ -69,14 +79,7 @@ public static class MovementEndpoints
             return Results.ValidationProblem(errors);
         }
 
-        try
-        {
-            var transactionId = await move(amount, description);
-            return Results.Created($"/transactions/{transactionId}", await reader.FindAsync(transactionId));
-        }
-        catch (RefusedException refused)
-        {
-            return Results.Problem(refused.Message, statusCode: refused.StatusCode, title: refused.Title);
-        }
+        return await idempotent.RunAsync(key!, endpoint, request with { Description = description }, (connection, transaction) =>
+            move(connection, transaction, amount, description));
     }
 }
