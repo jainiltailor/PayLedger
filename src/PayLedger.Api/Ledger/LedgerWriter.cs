@@ -6,7 +6,7 @@ namespace PayLedger.Api.Ledger;
 
 // Writes transactions to the ledger. It never opens or commits a SQL transaction itself: the caller
 // owns the SqlTransaction, so everything a request does is saved together or not at all.
-public sealed class LedgerWriter
+public sealed class LedgerWriter(IFailurePoints failures)
 {
     public async Task<long> WriteAsync(SqlConnection connection, SqlTransaction transaction, NewTransaction newTransaction)
     {
@@ -24,7 +24,9 @@ public sealed class LedgerWriter
             transaction);
 
         await InsertEntriesAsync(connection, transaction, transactionId, newTransaction.Entries);
+        failures.Reached(FailurePoint.AfterEntries);
         await UpdateBalancesAsync(connection, transaction, newTransaction.Entries);
+        failures.Reached(FailurePoint.AfterBalances);
         return transactionId;
     }
 

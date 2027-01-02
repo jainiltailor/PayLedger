@@ -7,7 +7,7 @@ namespace PayLedger.Tests.Ledger;
 
 public class LedgerWriterTests(SqlServerFixture database) : ApiTestBase(database)
 {
-    private readonly LedgerWriter writer = new();
+    private readonly LedgerWriter writer = new(new NoFailures());
 
     // Bank clearing may go below zero, so it can pay a new customer account that starts at 0.00.
     private async Task<(int Clearing, int Customer)> TwoAccountsAsync()
