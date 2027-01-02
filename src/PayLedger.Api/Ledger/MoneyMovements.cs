@@ -36,7 +36,11 @@ public sealed class MoneyMovements(LedgerWriter writer)
     {
         var from = await CustomerAccountAsync(connection, transaction, fromCode);
         var to = await CustomerAccountAsync(connection, transaction, toCode);
-        await BalanceLocks.LockAsync(connection, transaction, [from.Id, to.Id]);
+        var balances = await BalanceLocks.LockAsync(connection, transaction, [from.Id, to.Id]);
+        if (BalanceRules.CheckTransfer(from.Code, balances[from.Id], amount) is { } problem)
+        {
+            throw new InsufficientFundsException(problem);
+        }
 
         return await writer.WriteAsync(connection, transaction, new NewTransaction(
             TransactionKind.Transfer, description, [new(from.Id, -amount), new(to.Id, amount)]));

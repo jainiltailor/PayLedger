@@ -34,6 +34,9 @@ public class TransferTests(SqlServerFixture database) : ApiTestBase(database)
         var response = await TransferAsync(from, to, "10.01");
 
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal(
+            $"Not enough funds: {from} has 10.00, so 10.01 can't be transferred.",
+            (await response.Content.ReadFromJsonAsync<ProblemDetails>())!.Detail);
         Assert.Equal((new Money(1000), Money.Zero), (await BalanceAsync(from), await BalanceAsync(to)));
     }
 

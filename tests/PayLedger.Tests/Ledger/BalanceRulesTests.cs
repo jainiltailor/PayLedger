@@ -20,4 +20,18 @@ public class BalanceRulesTests
     {
         Assert.Equal(reason, BalanceRules.CheckWithdrawal(new Money(balance), new Money(amount)));
     }
+
+    [Fact]
+    public void A_transfer_up_to_the_balance_is_allowed()
+    {
+        Assert.Null(BalanceRules.CheckTransfer("ACC-1", new Money(500), new Money(500)));
+    }
+
+    [Fact]
+    public void A_transfer_over_the_balance_is_refused_with_the_reason()
+    {
+        Assert.Equal(
+            "Not enough funds: ACC-1 has 5.00, so 5.01 can't be transferred.",
+            BalanceRules.CheckTransfer("ACC-1", new Money(500), new Money(501)));
+    }
 }
