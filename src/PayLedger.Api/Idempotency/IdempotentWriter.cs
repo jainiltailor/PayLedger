@@ -18,7 +18,7 @@ namespace PayLedger.Api.Idempotency;
 //
 // A refused request (such as not enough funds) is rolled back with its key, so the client can try
 // again with the same key once the problem is fixed.
-public sealed class IdempotentWriter(SqlConnectionFactory database, TransactionReader reader)
+public sealed class IdempotentWriter(SqlConnectionFactory database, TransactionReader reader, IFailurePoints failures)
 {
     public const string Header = "Idempotency-Key";
     public const int MaxKeyLength = 100;
@@ -64,7 +64,9 @@ public sealed class IdempotentWriter(SqlConnectionFactory database, TransactionR
                     """,
                     new { key, body, location, transactionId },
                     transaction);
+                failures.Reached(FailurePoint.BeforeCommit);
                 await transaction.CommitAsync();
+                failures.Reached(FailurePoint.AfterCommit);
                 return new StoredResponse(StatusCodes.Status201Created, body, location, replayed: false);
             }
         }

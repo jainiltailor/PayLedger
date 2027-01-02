@@ -8,8 +8,10 @@ using Scalar.AspNetCore;
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddOpenApi();
+builder.Services.AddProblemDetails();
 builder.Services.AddSingleton(_ => new SqlConnectionFactory(builder.Configuration.GetConnectionString("Database")));
 builder.Services.AddSingleton<AccountStore>();
+builder.Services.AddSingleton<IFailurePoints, NoFailures>();
 builder.Services.AddSingleton<LedgerWriter>();
 builder.Services.AddSingleton<MoneyMovements>();
 builder.Services.AddSingleton<TransactionReader>();
@@ -24,6 +26,10 @@ if (app.Configuration.GetValue<bool>("Database:MigrateOnStartup"))
     DatabaseMigrator.Migrate(app.Services.GetRequiredService<SqlConnectionFactory>().ConnectionString);
     await app.Services.GetRequiredService<AccountStore>().EnsureSystemAccountsAsync();
 }
+
+// An unexpected error is a 500 with a problem description and no internal details, in every environment.
+// Whatever the request was writing is rolled back: its SqlTransaction is disposed without a commit.
+app.UseExceptionHandler();
 
 app.MapOpenApi();
 app.MapScalarApiReference();
