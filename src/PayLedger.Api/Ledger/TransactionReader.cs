@@ -1,4 +1,5 @@
 using Dapper;
+using Microsoft.Data.SqlClient;
 using PayLedger.Api.Database;
 
 namespace PayLedger.Api.Ledger;
@@ -14,6 +15,12 @@ public sealed class TransactionReader(SqlConnectionFactory database)
     public async Task<TransactionResponse?> FindAsync(long id)
     {
         await using var connection = await database.OpenAsync();
+        return await FindAsync(connection, null, id);
+    }
+
+    // Inside a SQL transaction, this also sees the transaction's own uncommitted rows.
+    public async Task<TransactionResponse?> FindAsync(SqlConnection connection, SqlTransaction? transaction, long id)
+    {
         var rows = (await connection.QueryAsync<Row>(
             """
             SELECT t.Id, t.Kind, t.Description, t.CreatedAt, a.Code AS AccountCode, e.AmountPence
@@ -23,7 +30,8 @@ public sealed class TransactionReader(SqlConnectionFactory database)
             WHERE t.Id = @id
             ORDER BY e.Id;
             """,
-            new { id })).ToList();
+            new { id },
+            transaction)).ToList();
 
         if (rows.Count == 0)
         {

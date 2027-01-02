@@ -27,14 +27,22 @@ public abstract class ApiTestBase(SqlServerFixture database)
         return code;
     }
 
-    protected virtual Task<HttpResponseMessage> DepositAsync(string code, string amount, string description = "Test deposit") =>
-        Client.PostAsJsonAsync($"/accounts/{code}/deposits", new { amount, description });
+    // Sends a write with an Idempotency-Key: a new one each time unless the test gives its own.
+    protected Task<HttpResponseMessage> PostAsync(string path, object body, string? idempotencyKey = null, HttpClient? client = null)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = JsonContent.Create(body) };
+        request.Headers.Add("Idempotency-Key", idempotencyKey ?? Guid.NewGuid().ToString());
+        return (client ?? Client).SendAsync(request);
+    }
 
-    protected virtual Task<HttpResponseMessage> WithdrawAsync(string code, string amount, string description = "Test withdrawal") =>
-        Client.PostAsJsonAsync($"/accounts/{code}/withdrawals", new { amount, description });
+    protected Task<HttpResponseMessage> DepositAsync(string code, string amount, string description = "Test deposit", string? key = null) =>
+        PostAsync($"/accounts/{code}/deposits", new { amount, description }, key);
 
-    protected virtual Task<HttpResponseMessage> TransferAsync(string from, string to, string amount, string description = "Test transfer") =>
-        Client.PostAsJsonAsync("/transfers", new { from, to, amount, description });
+    protected Task<HttpResponseMessage> WithdrawAsync(string code, string amount, string description = "Test withdrawal", string? key = null) =>
+        PostAsync($"/accounts/{code}/withdrawals", new { amount, description }, key);
+
+    protected Task<HttpResponseMessage> TransferAsync(string from, string to, string amount, string description = "Test transfer", string? key = null, HttpClient? client = null) =>
+        PostAsync("/transfers", new { from, to, amount, description }, key, client);
 
     protected async Task<Money> BalanceAsync(string code) =>
         new((await Client.GetFromJsonAsync<BalanceResponse>($"/accounts/{code}/balance"))!.BalancePence);

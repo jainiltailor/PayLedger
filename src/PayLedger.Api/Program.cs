@@ -1,6 +1,7 @@
 using PayLedger.Api.Accounts;
 using PayLedger.Api.Database;
 using PayLedger.Api.Health;
+using PayLedger.Api.Idempotency;
 using PayLedger.Api.Ledger;
 using Scalar.AspNetCore;
 
@@ -12,6 +13,7 @@ builder.Services.AddSingleton<AccountStore>();
 builder.Services.AddSingleton<LedgerWriter>();
 builder.Services.AddSingleton<MoneyMovements>();
 builder.Services.AddSingleton<TransactionReader>();
+builder.Services.AddSingleton<IdempotentWriter>();
 
 var app = builder.Build();
 
